@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Furniture Store</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:#f6f2ec;color:#2b2420;line-height:1.5}
+  header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:16px 5%;background:#2b2420;color:#fff}
+  header a{color:#fff;text-decoration:none;margin-left:18px}
+  section{padding:40px 5%}
+  h2{margin-bottom:16px}
+  .viewer{display:grid;grid-template-columns:2fr 1fr;gap:24px}
+  #stage{height:460px;background:#e9e0d4;border-radius:14px;overflow:hidden;cursor:grab;touch-action:none}
+  #stage canvas{display:block}
+  .price{font-size:1.5rem;font-weight:700;margin:8px 0}
+  .swatch{width:36px;height:36px;border-radius:50%;border:3px solid #fff;margin:8px 8px 8px 0;cursor:pointer;box-shadow:0 0 0 1px #999}
+  button.btn{background:#8a5a33;color:#fff;border:0;border-radius:8px;padding:11px 18px;font-size:1rem;cursor:pointer}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:16px}
+  .card{background:#fff;border:2px solid transparent;border-radius:12px;padding:18px;text-align:left;cursor:pointer;font:inherit;color:inherit}
+  .card.active{border-color:#8a5a33}
+  form{max-width:480px;display:grid;gap:12px}
+  input,textarea{padding:11px;border:1px solid #c9bdae;border-radius:8px;font:inherit}
+  footer{text-align:center;padding:24px;background:#2b2420;color:#cbbfb2}
+  @media(max-width:750px){.viewer{grid-template-columns:1fr}#stage{height:340px}}
+</style>
+</head>
+<body>
+
+<header>
+  <strong id="brand"></strong>
+  <nav><a href="#view">3D View</a><a href="#products">Products</a><a href="#contact">Contact</a></nav>
+</header>
+
+<section id="view">
+  <h2>See it in 3D</h2>
+  <div class="viewer">
+    <div id="stage"></div>
+    <div>
+      <h3 id="pname"></h3>
+      <p class="price" id="pprice"></p>
+      <p id="pdesc"></p>
+      <p style="margin-top:14px">Choose a colour:</p>
+      <div id="colors"></div>
+      <p style="font-size:.9rem;margin-bottom:14px">Drag to rotate. Scroll to zoom.</p>
+      <button class="btn" id="enquire">Enquire about this</button>
+    </div>
+  </div>
+</section>
+
+<section id="products">
+  <h2>Our Products</h2>
+  <div class="grid" id="cards"></div>
+</section>
+
+<section id="contact">
+  <h2>Contact Us</h2>
+  <form id="form">
+    <input id="cname" placeholder="Your name" required>
+    <textarea id="cmsg" rows="4" placeholder="Your message" required></textarea>
+    <button class="btn" type="submit">Send on WhatsApp</button>
+  </form>
+</section>
+
+<footer id="foot"></footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ===== CHANGE THESE FOR THE BUSINESS OWNER =====
+const SHOP_NAME = "My Furniture Store";
+const WHATSAPP = "91XXXXXXXXXX";   // country code + number, digits only
+const PRODUCTS = [
+  {id:"chair", name:"Wooden Chair",   price:"₹2,500",  desc:"Solid wood chair with a cushioned seat."},
+  {id:"table", name:"Dining Table",   price:"₹12,000", desc:"Four-seater table for family meals."},
+  {id:"sofa",  name:"Two-Seater Sofa",price:"₹18,000", desc:"Soft and comfortable for the living room."},
+  {id:"shelf", name:"Bookshelf",      price:"₹6,500",  desc:"Open shelf for books and decor."},
+  {id:"bed",   name:"Double Bed",     price:"₹22,000", desc:"Sturdy bed with a tall headboard."}
+];
+const COLORS = ["#8a5a33","#4a2f1d","#c9a57b","#3f5f7a","#7a3b3b","#55705a"];
+// ===============================================
+
+const $ = id => document.getElementById(id);
+$("brand").textContent = SHOP_NAME;
+document.title = SHOP_NAME;
+$("foot").textContent = "© " + new Date().getFullYear() + " " + SHOP_NAME;
+
+let current = PRODUCTS[0], color = COLORS[0];
+let scene, camera, renderer, model;
+let rotY = 0.6, rotX = 0.35, dist = 7, dragging = false, lastX = 0, lastY = 0;
+
+function init3D(){
+  const stage = $("stage");
+  try {
+    renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+  } catch(e) {
+    stage.innerHTML = "<p style='padding:20px'>3D view needs an internet connection and a modern browser.</p>";
+    return;
+  }
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.shadowMap.enabled = true;
+  stage.appendChild(renderer.domElement);
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x776655, 0.8));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.6);
+  sun.position.set(4,8,5); sun.castShadow = true;
+  scene.add(sun);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(4,64), new THREE.MeshStandardMaterial({color:0xd8ccbc}));
+  floor.rotation.x = -Math.PI/2; floor.receiveShadow = true;
+  scene.add(floor);
+
+  stage.addEventListener("pointerdown", e => {dragging=true; lastX=e.clientX; lastY=e.clientY; stage.setPointerCapture(e.pointerId);});
+  stage.addEventListener("pointerup", () => dragging=false);
+  stage.addEventListener("pointercancel", () => dragging=false);
+  stage.addEventListener("pointermove", e => {
+    if(!dragging) return;
+    rotY += (e.clientX-lastX)*0.01;
+    rotX = Math.max(0.05, Math.min(1.3, rotX + (e.clientY-lastY)*0.01));
+    lastX=e.clientX; lastY=e.clientY;
+  });
+  stage.addEventListener("wheel", e => {
+    e.preventDefault();
+    dist = Math.max(4, Math.min(12, dist + e.deltaY*0.005));
+  }, {passive:false});
+
+  window.addEventListener("resize", resize);
+  resize(); build(); animate();
+}
+
+function resize(){
+  const s = $("stage");
+  renderer.setSize(s.clientWidth, s.clientHeight);
+  camera.aspect = s.clientWidth / s.clientHeight;
+  camera.updateProjectionMatrix();
+}
+
+// Makes one box: width, height, depth, x, y, z
+function box(w,h,d,x,y,z,c){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshStandardMaterial({color:c||color, roughness:0.7}));
+  m.position.set(x,y,z); m.castShadow = true; m.receiveShadow = true;
+  model.add(m);
+}
+function legs(x,z,h,t){ [-x,x].forEach(a => [-z,z].forEach(b => box(t,h,t,a,h/2,b))); }
+
+function build(){
+  if(!scene) return;
+  if(model){
+    scene.remove(model);
+    model.children.forEach(m => {m.geometry.dispose(); m.material.dispose();});
+  }
+  model = new THREE.Group();
+  const cream = "#eee6d8";
+  if(current.id==="chair"){
+    legs(0.65,0.65,1.2,0.15);
+    box(1.5,0.15,1.5, 0,1.27,0);
+    box(1.3,0.15,1.3, 0,1.42,0.03,cream);
+    [-0.65,0.65].forEach(x => box(0.15,1.5,0.15, x,2.05,-0.65));
+    box(1.3,0.5,0.1, 0,2.45,-0.65);
+  } else if(current.id==="table"){
+    legs(1.5,0.8,1.5,0.2);
+    box(3.4,0.18,2, 0,1.59,0);
+  } else if(current.id==="sofa"){
+    legs(1.5,0.55,0.25,0.15);
+    box(3.3,0.5,1.4, 0,0.5,0);
+    box(3.3,1.3,0.35, 0,1.3,-0.6);
+    [-1.75,1.75].forEach(x => box(0.3,1,1.45, x,0.85,0));
+    [-0.8,0.8].forEach(x => box(1.55,0.3,1.05, x,0.9,0.15));
+  } else if(current.id==="shelf"){
+    [-1.1,1.1].forEach(x => box(0.12,3,0.8, x,1.5,0));
+    [0.1,1.05,2,2.95].forEach(y => box(2.3,0.1,0.8, 0,y,0));
+    [-0.8,-0.6,-0.4].forEach((x,i) => box(0.15,0.6,0.5, x,1.4,0,["#a33","#357","#da4"][i]));
+  } else {
+    legs(1.15,1.5,0.35,0.2);
+    box(2.6,0.35,3.3, 0,0.52,0);
+    box(2.45,0.35,3.15, 0,0.87,0,cream);
+    box(2.6,1.8,0.2, 0,1.25,-1.75);
+    [-0.6,0.6].forEach(x => box(0.95,0.22,0.6, x,1.15,-1.15,"#ffffff"));
+    box(2.5,0.1,1.7, 0,1.09,0.73);
+  }
+  scene.add(model);
+}
+
+function animate(){
+  requestAnimationFrame(animate);
+  if(!dragging) rotY += 0.003;
+  const fit = dist * Math.max(1, 1.2/camera.aspect);  // zoom out on narrow screens
+  camera.position.set(fit*Math.cos(rotX)*Math.sin(rotY), 1.2+fit*Math.sin(rotX), fit*Math.cos(rotX)*Math.cos(rotY));
+  camera.lookAt(0,1.2,0);
+  renderer.render(scene, camera);
+}
+
+function show(p){
+  current = p;
+  $("pname").textContent = p.name;
+  $("pprice").textContent = p.price;
+  $("pdesc").textContent = p.desc;
+  document.querySelectorAll(".card").forEach(c => c.classList.toggle("active", c.dataset.id===p.id));
+  build();
+}
+
+PRODUCTS.forEach(p => {
+  const b = document.createElement("button");
+  b.className = "card"; b.dataset.id = p.id;
+  b.innerHTML = "<strong>"+p.name+"</strong><br>"+p.price+"<br><small>View in 3D</small>";
+  b.onclick = () => {show(p); $("view").scrollIntoView();};
+  $("cards").appendChild(b);
+});
+COLORS.forEach(c => {
+  const b = document.createElement("button");
+  b.className = "swatch"; b.style.background = c;
+  b.setAttribute("aria-label","Colour "+c);
+  b.onclick = () => {color = c; build();};
+  $("colors").appendChild(b);
+});
+
+function whatsapp(text){
+  window.open("https://wa.me/"+WHATSAPP+"?text="+encodeURIComponent(text), "_blank");
+}
+$("enquire").onclick = () => whatsapp("Hello, I am interested in the "+current.name+" ("+current.price+").");
+$("form").onsubmit = e => {
+  e.preventDefault();
+  whatsapp("Hello, I am "+$("cname").value+". "+$("cmsg").value);
+};
+
+show(current);
+if(window.THREE) init3D();
+else $("stage").innerHTML = "<p style='padding:20px'>Please connect to the internet to load the 3D view.</p>";
+</script>
+</body>
+</html>
